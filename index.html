@@ -29,6 +29,10 @@ button{background:var(--c);color:#fff;border:0;font-weight:700;cursor:pointer}
 .t{overflow-wrap:anywhere}
 .btn{display:block;text-align:center;background:var(--c);color:#fff;padding:10px;border-radius:6px;font-weight:700}
 .btn[hidden]{display:none}
+table{border-collapse:collapse;white-space:normal;margin:2mm 0;min-width:55%}
+th,td{border:1px solid #667;padding:1mm 3mm;text-align:center}
+th{background:#eef0f6}
+.chart{display:block;max-width:600px;margin:2mm auto;white-space:normal}
 h3{color:var(--c);break-after:avoid}
 .katex{line-height:1.3}
 h2{font:400 22pt QH,sans-serif;color:var(--c);border-bottom:1mm solid var(--c2);margin:0 0 7mm}
@@ -107,6 +111,61 @@ function meta(raw){
   const s=(get('subject')||'').toLowerCase();
   return {diff:get('difficulty'),topics:get('topics'),title:get('title'),sub:['mix','math','bio','chem','phys'].find(k=>s.startsWith(k))};
 }
+function chart(src){
+  const [head,...lines]=src.trim().split('\n'),type=/bar/i.test(head)?'bar':'line';
+  const opt=n=>(head.match(new RegExp('\\b'+n+'\\s*=\\s*"([^"]*)"','i'))||[,''])[1];
+  let labels=[];const series=[];
+  for(const l of lines){const i=l.lastIndexOf(':');if(i<0)continue;const name=l.slice(0,i).trim(),v=l.slice(i+1).split(',').map(x=>x.trim());
+    if(/^labels$/i.test(name))labels=v;else if(v.some(x=>x&&!isNaN(x)))series.push({name,v:v.map(Number)})}
+  if(!labels.length||!series.length)return '<b>[Chart could not be read]</b>';
+  const all=series.flatMap(s=>s.v).filter(Number.isFinite),lo=Math.min(0,...all),hi=Math.max(...all,lo+1)||1;
+  const Y=v=>260-(v-lo)/(hi-lo)*210,n=labels.length,numeric=type==='line'&&labels.every(x=>x&&!isNaN(x));
+  const mn=Math.min(...labels.map(Number)),mx=Math.max(...labels.map(Number));
+  const X=i=>numeric&&mx>mn?70+(labels[i]-mn)/(mx-mn)*500:70+(i+.5)*500/n;
+  const cols=['#1f5fbf','#d9480f','#2b8a3e','#862e9c'];
+  let o='';
+  const P=(d,stroke,w,fill='none')=>o+=`<path d="${d}" fill="${fill}" stroke="${stroke}" stroke-width="${w}"/>`;
+  const S=(t,x,y,a='middle',size=13,fill='#222222')=>o+=`<text x="${x}" y="${y}" text-anchor="${a}" font-family="QS" font-size="${size}" fill="${fill}">${esc(String(t).replace(/\$/g,''))}</text>`;
+  for(let i=0;i<=5;i++){const v=lo+(hi-lo)*i/5;P(`M70 ${Y(v)}L570 ${Y(v)}`,'#dddddd',1);S(+v.toPrecision(3),62,Y(v)+4,'end')}
+  P('M70 45L70 260L570 260','#222222',1.5);
+  const step=Math.ceil(n/12);labels.forEach((l,i)=>{if(i%step===0)S(l,X(i),278)});
+  series.forEach((s,j)=>{const c=cols[j%4];let d='',pen='M';
+    s.v.slice(0,n).forEach((v,i)=>{if(!Number.isFinite(v))return;
+      if(type==='bar'){const w=380/n/series.length,x=X(i)-w*series.length/2+j*w,a=Y(v),b=Y(0);P(`M${x} ${a}L${x+w} ${a}L${x+w} ${b}L${x} ${b}Z`,c,.5,c)}
+      else{d+=`${pen}${X(i)} ${Y(v)}`;pen='L';P(`M${X(i)-3} ${Y(v)-3}l6 0l0 6l-6 0Z`,c,1,c)}});
+    if(d)P(d,c,2.5);
+    if(series.length>1){P(`M${80+j*125} 310l12 0l0 10l-12 0Z`,c,1,c);S(s.name,98+j*125,320,'start')}});
+  S(opt('title'),300,18,'middle',16);S(opt('y'),12,36,'start');S(opt('x'),320,298);
+  return `<svg class="chart" viewBox="0 0 600 330" width="100%">${o}</svg>`;
+}
+// redraws the pasted SVG using only safe basic shapes
+function figure(src){
+  const d=new DOMParser().parseFromString(src.replace(/^\s*\[figure\]|\[\/figure\]\s*$/gi,'').trim().replace(/<svg(?![^>]*xmlns=)/,'<svg xmlns="http://www.w3.org/2000/svg"'),'image/svg+xml'),root=d.documentElement;
+  const vb=(root.getAttribute('viewBox')||'').trim().split(/[\s,]+/).map(Number);
+  if(root.nodeName!=='svg'||d.querySelector('parsererror')||vb.length!==4||!(vb[2]>0&&vb[3]>0))return '<b>[Figure could not be read]</b>';
+  const cx=document.createElement('canvas').getContext('2d');
+  const hex=c=>{if(!c||c==='none'||c==='transparent')return 'none';cx.fillStyle='#000';cx.fillStyle=c;return /^#/.test(cx.fillStyle)?cx.fillStyle:'#000000'};
+  let o='';
+  (function walk(e,up){
+    const A={...up};for(const k of ['fill','stroke','stroke-width','stroke-dasharray','font-size','text-anchor'])if(e.hasAttribute(k))A[k]=e.getAttribute(k);
+    const n=e.nodeName,g=k=>parseFloat(e.getAttribute(k))||0,num=x=>parseFloat(x)||0;
+    if(n==='svg'||n==='g'){[...e.children].forEach(c=>walk(c,A));return}
+    if(n==='text'){o+=`<text x="${g('x')}" y="${g('y')}" text-anchor="${['middle','end'].includes(A['text-anchor'])?A['text-anchor']:'start'}" font-family="QS" font-size="${num(A['font-size'])||14}" fill="${hex(A.fill)==='none'?'#111111':hex(A.fill)}">${esc(e.textContent.trim().replace(/\$/g,''))}</text>`;return}
+    let p='';
+    const oval=(x,y,a,b)=>`M${x-a} ${y}A${a} ${b} 0 1 0 ${x+a} ${y}A${a} ${b} 0 1 0 ${x-a} ${y}Z`;
+    if(n==='line')p=`M${g('x1')} ${g('y1')}L${g('x2')} ${g('y2')}`;
+    else if(n==='rect'){const x=g('x'),y=g('y');p=`M${x} ${y}L${x+g('width')} ${y}L${x+g('width')} ${y+g('height')}L${x} ${y+g('height')}Z`}
+    else if(n==='circle')p=oval(g('cx'),g('cy'),g('r'),g('r'));
+    else if(n==='ellipse')p=oval(g('cx'),g('cy'),g('rx'),g('ry'));
+    else if(n==='polygon'||n==='polyline'){const v=(e.getAttribute('points')||'').trim().split(/[\s,]+/).map(Number);p='M'+v.slice(0,2).join(' ')+'L'+v.slice(2).join(' ')+(n==='polygon'?'Z':'')}
+    else if(n==='path')p=(e.getAttribute('d')||'').replace(/[^MmLlHhVvCcSsQqTtAaZz0-9eE+\-.,\s]/g,'').replace(/\s+/g,' ');
+    if(!p)return;
+    const bare=A.fill===undefined&&A.stroke===undefined,fill=bare?'none':hex(A.fill??'none'),st=bare?'#111111':hex(A.stroke);
+    const dash=(A['stroke-dasharray']||'').split(/[\s,]+/).map(Number).filter(x=>x>0).join(' ');
+    o+=`<path d="${p}" fill="${fill}" stroke="${st}" stroke-width="${st==='none'?0:num(A['stroke-width'])||1.5}"${dash?` stroke-dasharray="${dash}"`:''}/>`;
+  })(root,{});
+  return `<svg class="chart" viewBox="${vb.join(' ')}" width="100%" style="max-width:${Math.min(460,360*vb[2]/vb[3])}px">${o}</svg>`;
+}
 function parse(raw){
   raw=raw.replace(/^[ \t]*```.*$/gm,'').replace(/^[ \t*#]*(title|subject|difficulty|topics)[ \t*]*:.*$/gim,'');
   const [body,extra='']=raw.replace(/\r/g,'').replace(/\*\*/g,'').replace(/^[ \t]*⸻[ \t]*$/gm,'').replace(/^[ \t]*section\s+\d+\s*:\s*(.+)$/gim,'## $1').split(/^[ \t#]*explanations[ \t]*:?[ \t]*$/im);
@@ -175,7 +234,10 @@ $('make').onclick=async()=>{
   document.documentElement.style.setProperty('--c2',c2);
   const title=$('name').value.trim()||info.title||label+' Question Set';
   document.title=title.replace(/[^\p{L}\p{N}]+/gu,'_');
-  const T=v=>esc(v.trim()).split(/(\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|(?<!\\)\$(?:\\.|[^$\\])+\$)/).map((x,i)=>i%2?x:x.replace(/\\\$/g,'<span>$</span>')).join('');
+  const text=v=>esc(v.trim()).split(/(\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|(?<!\\)\$(?:\\.|[^$\\])+\$)/).map((x,i)=>i%2?x:x.replace(/\\\$/g,'<span>$</span>')).join('');
+  const cells=l=>{const r=[''];for(const t of l.trim().replace(/^\||\|$/g,'').match(/\$[^$]*\$|\\\||[^|$\\]+|[|$\\]/g)||[])t==='|'?r.push(''):r[r.length-1]+=t;return r};
+  const table=b=>{const rows=b.trim().split('\n').filter(l=>!/^[\s|:-]+$/.test(l)).map(cells);return `<table>${rows.map((r,i)=>`<tr>${r.map(c=>i?`<td>${text(c)}</td>`:`<th>${text(c)}</th>`).join('')}</tr>`).join('')}</table>`};
+  const T=v=>v.split(/(\[figure\][\s\S]*?\[\/figure\]|\[chart[^\n]*\][\s\S]*?\[\/chart\]|(?:^[ \t]*\|.*\|[ \t]*(?:\n|$))+)/im).map((p,i)=>i%2===0?text(p):/^\[figure/i.test(p)?figure(p):/^\[chart/i.test(p)?chart(p.replace(/\[\/chart\]/i,'').replace(/^\[chart([^\]\n]*)\]/i,'$1\n').replace(/^\n/,'line\n')):table(p)).join('');
   $('doc').innerHTML=`<section class="cover">${art(s,c2)}<div><h1 style="font-size:${title.length<22?58:title.length<45?44:32}pt">${esc(title)}</h1><i class="rule"></i><p>${label}, ${qs.length} questions</p>${info.diff?`<p>Difficulty: ${esc(info.diff)}</p>`:''}<ul>${(info.topics?info.topics.split(/[,;،]/):[...new Set(qs.map(q=>q.sec))]).map(x=>x.trim().replace(/\.$/,'')).filter(Boolean).slice(0,10).map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div></section>
   <section class="body"><h2>Questions</h2>${qs.map((q,i)=>`${q.sec?`<h3 dir="auto">${esc(q.sec)}</h3>`:''}<article class="q" id="q${i}"><div class="head"><b>Question ${q.n}</b><a class="go" href="#a${i}">See answer</a></div><div class="t" dir="auto">${T(q.text)}</div>${q.opts.map(([k,v])=>`<div class="o t" dir="auto"><b>${k})</b> ${T(v)}</div>`).join('')}</article>`).join('')}</section>
   <section class="body key"><h2>Answer key</h2><div class="grid">${qs.map((q,i)=>`<a href="#a${i}">${q.n}. <b>${q.ans||'?'}</b></a>`).join('')}</div>
@@ -231,6 +293,16 @@ async function makePDF(){
       const cs=getComputedStyle(el);if(cs.display==='none')return;
       if(el.tagName.toLowerCase()==='svg'){
         if(el.parentElement.classList.contains('cover'))return;
+        if(el.classList.contains('chart')){
+          const b=el.getBoundingClientRect(),vb=el.viewBox.baseVal,q=b.width/vb.width,m=document.createElement('canvas').getContext('2d');
+          for(const e of el.children){const fill=e.getAttribute('fill'),st=e.getAttribute('stroke'),hx=c=>rgb(...[1,3,5].map(i=>parseInt(c.substr(i,2),16)/255));
+            if(e.tagName==='path'){const o={x:X(b.left-vb.x*q),y:Y(b.top-vb.y*q),scale:q*z};if(fill!=='none')o.color=hx(fill);o.borderWidth=0;if(st!=='none'){o.borderColor=hx(st);o.borderWidth=+e.getAttribute('stroke-width')}const da=e.getAttribute('stroke-dasharray');if(da)o.borderDashArray=da.split(' ').map(Number);if(fill==='none'&&st==='none')continue;page.drawSvgPath(e.getAttribute('d'),o);continue}
+            const size=+e.getAttribute('font-size'),t=e.textContent,a=e.getAttribute('text-anchor');if(!t)continue;
+            m.font=size+'px QS';const w=m.measureText(t).width;let px=+e.getAttribute('x')-(a==='middle'?w/2:a==='end'?w:0);const py=+e.getAttribute('y')-vb.y;px-=vb.x;const start=px;
+            for(const c of t){glyph(page,'T-Regular',c.codePointAt(0),X(b.left+px*q),Y(b.top+py*q),size*q*z,[1,3,5].map(i=>parseInt(fill.substr(i,2),16)/255));px+=m.measureText(c).width}
+            hidden(page,t,X(b.left+start*q),Y(b.top+py*q)-size*q*z*.2,w*q*z,size*q*z)}
+          return;
+        }
         const b=el.getBoundingClientRect(),v=el.viewBox.baseVal,par=el.getAttribute('preserveAspectRatio')||'';
         let sx=v&&v.width?b.width/v.width:1,sy=v&&v.height?b.height/v.height:1,dx=0;
         if(par!=='none'&&v&&v.width){sx=sy=par.includes('slice')?Math.max(sx,sy):Math.min(sx,sy);const extra=b.width-v.width*sx;dx=par.startsWith('xMax')?extra:par.startsWith('xMid')?extra/2:0}
