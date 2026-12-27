@@ -151,6 +151,44 @@ function figure(src){
     const n=e.nodeName,g=k=>parseFloat(e.getAttribute(k))||0,num=x=>parseFloat(x)||0;
     if(n==='svg'||n==='g'){[...e.children].forEach(c=>walk(c,A));return}
     if(n==='text'){o+=`<text x="${g('x')}" y="${g('y')}" text-anchor="${['middle','end'].includes(A['text-anchor'])?A['text-anchor']:'start'}" font-family="QS" font-size="${num(A['font-size'])||14}" fill="${hex(A.fill)==='none'?'#111111':hex(A.fill)}">${esc(e.textContent.trim().replace(/\$/g,''))}</text>`;return}
+    // ready-made circuit and mechanics symbols
+    const ink=hex(A.stroke)==='none'?'#111111':hex(A.stroke);
+    const P=(d,f='none',w=1.8)=>o+=`<path d="${d}" fill="${f}" stroke="${ink}" stroke-width="${w}"/>`;
+    const S=(t,x,y,an='middle')=>{if(t)o+=`<text x="${x}" y="${y}" text-anchor="${an}" font-family="QS" font-size="14" fill="${ink}">${esc(t.replace(/\$/g,''))}</text>`};
+    const line=(...q)=>'M'+q.map(v=>v.map(c=>+c.toFixed(1)).join(' ')).join('L');
+    const ring=(x,y,r)=>`M${x-r} ${y}A${r} ${r} 0 1 0 ${x+r} ${y}A${r} ${r} 0 1 0 ${x-r} ${y}Z`;
+    const arrow=(a,b,label)=>{const l=Math.hypot(b[0]-a[0],b[1]-a[1])||1,u=[(b[0]-a[0])/l,(b[1]-a[1])/l],base=[b[0]-u[0]*10,b[1]-u[1]*10];
+      P(line(a,base));P(line(b,[base[0]-u[1]*5,base[1]+u[0]*5],[base[0]+u[1]*5,base[1]-u[0]*5])+'Z',ink,1);
+      S(label,b[0]+u[0]*14,b[1]+u[1]*14+5,u[0]>.3?'start':u[0]<-.3?'end':'middle')};
+    if(['wire','resistor','battery','capacitor','lamp','switch','diode','ammeter','voltmeter','force'].includes(n)){
+      const a=[g('x1'),g('y1')],b=[g('x2'),g('y2')],label=e.getAttribute('label')||'';
+      if(n==='force'){arrow(a,b,label);return}
+      const l=Math.hypot(b[0]-a[0],b[1]-a[1])||1,u=[(b[0]-a[0])/l,(b[1]-a[1])/l],v=[-u[1],u[0]],m=[(a[0]+b[0])/2,(a[1]+b[1])/2];
+      const at=(s,t=0)=>[m[0]+u[0]*s+v[0]*t,m[1]+u[1]*s+v[1]*t];
+      const half={wire:0,resistor:24,battery:5,capacitor:5,lamp:13,switch:16,diode:10,ammeter:13,voltmeter:13}[n];
+      if(!half)P(line(a,b));else{P(line(a,at(-half)));P(line(at(half),b))}
+      if(n==='resistor')P(line(at(-24),...[1,-1,1,-1,1,-1].map((s,i)=>at(-20+i*8,s*8)),at(24)));
+      if(n==='battery'){P(line(at(-5,-15),at(-5,15)));P(line(at(5,-8),at(5,8)),'none',4);S('+',...at(-13,-12))}
+      if(n==='capacitor'){P(line(at(-5,-14),at(-5,14)),'none',2.5);P(line(at(5,-14),at(5,14)),'none',2.5)}
+      if(n==='switch'){P(ring(...at(-16),3),'#ffffff');P(ring(...at(16),3),'#ffffff');P(line(at(-13),at(13,-13)))}
+      if(n==='diode'){P(line(at(-10,-10),at(10),at(-10,10))+'Z',ink);P(line(at(10,-11),at(10,11)),'none',2.5)}
+      if(n==='lamp'||n.endsWith('meter')){P(ring(m[0],m[1],13));if(n==='lamp'){P(line(at(-9,-9),at(9,9)));P(line(at(-9,9),at(9,-9)))}else S(n[0].toUpperCase(),m[0],m[1]+5)}
+      const upright=Math.abs(u[1])>Math.abs(u[0]);
+      S(label,upright?m[0]+24:m[0],upright?m[1]+5:m[1]-22,upright?'start':'middle');return}
+    if(n==='node'){P(ring(g('x'),g('y'),3.5),ink);S(e.getAttribute('label'),g('x'),g('y')-10);return}
+    if(n==='incline'){
+      const x=g('x'),y=g('y'),L=g('length')||260,deg=g('angle'),r=deg*Math.PI/180,u=[Math.cos(r),-Math.sin(r)],up=[-Math.sin(r),-Math.cos(r)];
+      const top=[x+L,y-L*Math.tan(r)];
+      P(line([x,y],[x+L,y],top)+(deg?'Z':''));
+      if(deg){P(`M${x+42} ${y}A42 42 0 0 0 ${x+42*u[0]} ${y+42*u[1]}`);S(e.getAttribute('anglelabel')||deg+'°',x+52,y-7,'start')}
+      const s=(L/Math.cos(r))*(g('position')||.5),foot=[x+u[0]*s,y+u[1]*s];
+      const q=(a,b)=>[foot[0]+u[0]*a+up[0]*b,foot[1]+u[1]*a+up[1]*b];
+      P(line(q(-28,0),q(28,0),q(28,36),q(-28,36))+'Z','#e8ecf5');
+      const c=q(0,18);S(e.getAttribute("block"),...q(-15,14));
+      for(const f of (e.getAttribute('forces')||'').split(',').map(t=>t.trim()).filter(Boolean)){
+        const [name,dir]=f.split(':').map(t=>t.trim()),way=dir||({mg:'down',N:'normal'}[name]||'upslope');
+        const d={down:[0,1],normal:up,upslope:u,downslope:[-u[0],-u[1]]}[way];if(d)arrow(c,[c[0]+d[0]*75,c[1]+d[1]*75],name)}
+      return}
     let p='';
     const oval=(x,y,a,b)=>`M${x-a} ${y}A${a} ${b} 0 1 0 ${x+a} ${y}A${a} ${b} 0 1 0 ${x-a} ${y}Z`;
     if(n==='line')p=`M${g('x1')} ${g('y1')}L${g('x2')} ${g('y2')}`;
@@ -420,6 +458,7 @@ $('save').onclick=async()=>{
   $('save').disabled=false;
 };
 $('share').onclick=()=>navigator.share({files:[file]}).catch(()=>{});
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{$('msg').textContent=$('msg').textContent||'Ready to work offline.'}).catch(()=>{});
 </script>
 </body>
 </html>
