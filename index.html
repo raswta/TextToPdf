@@ -76,7 +76,7 @@ a{color:var(--c);text-decoration:none}
 </head>
 <body>
 <div id="panel">
-<h2>Quiz PDF Maker <small>v2</small></h2>
+<h2>Quiz PDF Maker <small>v4</small></h2>
 <input id="name" placeholder="Name on the cover, e.g. Power & Radical Challenge">
 <select id="sub"><option value="mix">Mixed (all subjects)</option><option value="math">Math</option><option value="bio">Biology</option><option value="chem">Chemistry</option><option value="phys">Physics</option></select>
 <label>Columns<select id="cols"><option value="1">One column</option><option value="2">Two columns</option></select></label>
@@ -145,7 +145,8 @@ Same attributes for battery (x1,y1 is +), capacitor, lamp, switch, diode (points
 <incline x="40" y="220" length="300" angle="30" position="0.55" block="m" forces="mg, N, f"/>
 (x,y is the bottom-left corner; slope rises to the right; angle="0" is flat; f points up the slope; f:downslope reverses it.)
 Circuit wires horizontal or vertical; two-terminal parts at least 80 units long.
-- No repeated questions or ideas. Solve each one to verify the key.`;
+- No repeated questions or ideas.
+- Before writing the answer key, solve every question again. If the correct value is not among the options or the key is wrong, fix the question first. Explanations must never say that an option or the key is wrong.`;
 const $=id=>document.getElementById(id);
 const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 
@@ -163,14 +164,15 @@ function chart(src){
     if(/^labels$/i.test(name))labels=v;else if(v.some(x=>x&&!isNaN(x)))series.push({name,v:v.map(Number)})}
   if(!labels.length||!series.length)return '<b>[Chart could not be read]</b>';
   const all=series.flatMap(s=>s.v).filter(Number.isFinite),lo=Math.min(0,...all),hi=Math.max(...all,lo+1)||1;
-  const Y=v=>260-(v-lo)/(hi-lo)*210,n=labels.length,numeric=type==='line'&&labels.every(x=>x&&!isNaN(x));
+  const raw=(hi-lo)/5,mag=10**Math.floor(Math.log10(raw)),step0=[1,2,2.5,5,10].find(m=>m*mag>=raw)*mag;
+  const y0=Math.floor(lo/step0)*step0,y1=Math.ceil(hi/step0)*step0,Y=v=>260-(v-y0)/(y1-y0)*210,n=labels.length,numeric=type==='line'&&labels.every(x=>x&&!isNaN(x));
   const mn=Math.min(...labels.map(Number)),mx=Math.max(...labels.map(Number));
   const X=i=>numeric&&mx>mn?70+(labels[i]-mn)/(mx-mn)*500:70+(i+.5)*500/n;
   const cols=['#1f5fbf','#d9480f','#2b8a3e','#862e9c'];
   let o='';
   const P=(d,stroke,w,fill='none')=>o+=`<path d="${d}" fill="${fill}" stroke="${stroke}" stroke-width="${w}"/>`;
   const S=(t,x,y,a='middle',size=13,fill='#222222')=>o+=`<text x="${x}" y="${y}" text-anchor="${a}" font-family="QS" font-size="${size}" fill="${fill}">${esc(String(t).replace(/\$/g,''))}</text>`;
-  for(let i=0;i<=5;i++){const v=lo+(hi-lo)*i/5;P(`M70 ${Y(v)}L570 ${Y(v)}`,'#dddddd',1);S(+v.toPrecision(3),62,Y(v)+4,'end')}
+  for(let i=0;i<=Math.round((y1-y0)/step0);i++){const v=y0+i*step0;P(`M70 ${Y(v)}L570 ${Y(v)}`,'#dddddd',1);S(+v.toPrecision(3),62,Y(v)+4,'end')}
   P('M70 45L70 260L570 260','#222222',1.5);
   const step=Math.ceil(n/12);labels.forEach((l,i)=>{if(i%step===0)S(l,X(i),278)});
   series.forEach((s,j)=>{const c=cols[j%4];let d='',pen='M';
@@ -250,7 +252,7 @@ function figure(src){
 }
 const START=/^(?:(?:question|q)\s*\d+\s*[.):]?|\d+\s*[.):])(?:\s|$)/i;
 function tidy(raw){
-  const lines=raw.replace(/\r/g,'').replace(/\*\*/g,'').replace(/^[ \t]*(?:⸻|\*{3,}|_{3,}|-{3,})[ \t]*$/gm,'').split('\n').map(l=>{
+  const lines=raw.replace(/\r/g,'').replace(/^[ \t]*[=\-_*~—–•]{3,}[ \t]*$/gm,'').replace(/^[ \t]*end of (?:the )?(?:question bank|questions|quiz|test)\.?[ \t]*$/gim,'').replace(/\*\*/g,'').replace(/^[ \t]*(?:⸻|\*{3,}|_{3,}|-{3,})[ \t]*$/gm,'').split('\n').map(l=>{
     let m;
     if(m=l.match(/^[ \t#>]*(?:topic|section|part|chapter|unit)\b[ \t]*\d*[ \t]*[:.)\-–—][ \t]*(\S.*)$/i))return '## '+m[1];
     if(m=l.match(/^[ \t#>]*((?:topic|section|part|chapter|unit)[ \t]*\d+)[ \t]*$/i))return '## '+m[1];
@@ -347,12 +349,12 @@ $('make').onclick=async()=>{
   document.documentElement.style.setProperty('--c',c);
   document.documentElement.style.setProperty('--c2',c2);
   const title=$('name').value.trim()||info.title||label+' Question Set';
-  document.title=title.replace(/[^\p{L}\p{N}]+/gu,'_');
+  document.title=title.replace(/[^\p{L}\p{N}]+/gu,' ').trim();
   const text=v=>esc(v.trim()).split(/(\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|(?<!\\)\$(?:\\.|[^$\\])+\$)/).map((x,i)=>i%2?x:x.replace(/\\\$/g,'<span>$</span>')).join('');
   const cells=l=>{const r=[''];for(const t of l.trim().replace(/^\||\|$/g,'').match(/\$[^$]*\$|\\\||[^|$\\]+|[|$\\]/g)||[])t==='|'?r.push(''):r[r.length-1]+=t;return r};
   const table=b=>{const rows=b.trim().split('\n').filter(l=>!/^[\s|:-]+$/.test(l)).map(cells);return `<table>${rows.map((r,i)=>`<tr>${r.map(c=>i?`<td>${text(c)}</td>`:`<th>${text(c)}</th>`).join('')}</tr>`).join('')}</table>`};
   const T=v=>v.split(/(\[figure\][\s\S]*?\[\/figure\]|\[chart[^\n]*\][\s\S]*?\[\/chart\]|(?:^[ \t]*\|.*\|[ \t]*(?:\n|$))+)/im).map((p,i)=>i%2===0?text(p):/^\[figure/i.test(p)?figure(p):/^\[chart/i.test(p)?chart(p.replace(/\[\/chart\]/i,'').replace(/^\[chart([^\]\n]*)\]/i,'$1\n').replace(/^\n/,'line\n')):table(p)).join('');
-  $('doc').innerHTML=`<section class="cover">${art(s,c2)}<div><h1 style="font-size:${title.length<22?58:title.length<45?44:32}pt">${esc(title)}</h1><i class="rule"></i><p>${label}, ${qs.length} questions</p>${info.diff?`<p>Difficulty: ${esc(info.diff)}</p>`:''}<ul>${(info.topics?info.topics.split(/[,;،]/):[...new Set(qs.map(q=>q.sec))]).map(x=>x.trim().replace(/\.$/,'')).filter(Boolean).slice(0,10).map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div></section>
+  $('doc').innerHTML=`<section class="cover">${art(s,c2)}<div><h1 style="font-size:${title.length<22?52:title.length<45?36:30}pt">${esc(title)}</h1><i class="rule"></i><p>${label}, ${qs.length} questions</p>${info.diff?`<p>Difficulty: ${esc(info.diff)}</p>`:''}<ul>${(info.topics?info.topics.split(/[,;،]/):[...new Set(qs.map(q=>q.sec))]).map(x=>x.trim().replace(/\.$/,'')).filter(Boolean).slice(0,10).map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div></section>
   <section class="body"><h2>Questions</h2>${qs.map((q,i)=>`${q.sec?`<h3 dir="auto">${esc(q.sec)}</h3>`:''}<article class="q" id="q${i}"><div class="head"><b>Question ${q.n}</b><a class="go" href="#a${i}">See answer</a></div><div class="t" dir="auto">${T(q.text)}</div>${q.opts.map(([k,v])=>`<div class="o t" dir="auto"><b>${k})</b> ${T(v)}</div>`).join('')}</article>`).join('')}</section>
   <section class="body key"><h2>Answer key</h2><div class="grid">${qs.map((q,i)=>`<a href="#a${i}">${q.n}. <b>${q.ans||'?'}</b></a>`).join('')}</div>
   ${qs.map((q,i)=>{const o=q.opts.find(x=>x[0]===q.ans);return `<article class="q" id="a${i}"><div class="head"><b>${q.n}. Answer: ${q.ans||'not given'}</b><a class="go" href="#q${i}">Back to question</a></div><div class="t" dir="auto">${T(q.sol||(o?o[1]:''))}</div></article>`}).join('')}</section>`;
@@ -366,34 +368,46 @@ $('make').onclick=async()=>{
     $('msg').textContent=`${qs.length} questions ready.`+(miss.length?` Missing answers: ${miss.join(', ')}`:'');
     const bad=[...$('doc').querySelectorAll('.q')].filter(a=>a.querySelector('.katex-error')||[...a.querySelectorAll('.t')].some(t=>{const c=t.cloneNode(true);c.querySelectorAll('.katex').forEach(k=>k.remove());return /\\[a-zA-Z]+|\$\w*[\\^_{]/.test(c.textContent)})).map(a=>a.id[0]==='q'?+a.id.slice(1)+1:+a.id.slice(1)+1);
     if(bad.length)$('msg').textContent+=' Check the formulas in questions: '+[...new Set(bad)].join(', ');
+    const doubt=qs.filter(q=>{const m=q.sol.match(/correct (?:option|answer) is (?:option )?\(?([a-e])\b/i);return /not listed|requires correction/i.test(q.sol)||(m&&m[1].toLowerCase()!==q.ans)}).map(q=>q.n);
+    warn=doubt.length?' WARNING, the explanations say these answers are wrong: '+doubt.join(', '):'';
+    $('msg').textContent+=warn;
     $('save').hidden=false;$('dl').hidden=$('share').hidden=true;
   }catch(e){$('msg').textContent='Could not render the math. Check your LaTeX.'}
 };
-let file;
+let file,warn='';
 const SUB={'′':"'",'→':'->','⟶':'->','−':'-','≤':'<=','≥':'>=','≠':'!=','≈':'~','√':'sqrt','π':'pi','α':'alpha','β':'beta','γ':'gamma','δ':'delta','Δ':'Delta','θ':'theta','λ':'lambda','μ':'µ','∞':'infinity','∑':'sum','∫':'integral'};
 const scale=()=>$('fs').value/9.5;
 const PW=595.28,PH=841.89,PM=34;
 const unit=()=>PW/794*scale(); // PDF points per layout pixel
 // one page plan, used by both the preview and the PDF: left column then right column, page by page
 function plan(blocks){
-  const kk=unit(),two=$('doc').classList.contains('two'),gap=23*kk,out=[];
-  let page=0,col=0,y=PM,top=PM,low=PM;
-  const next=()=>{page++;col=0;y=top=low=PM};
-  blocks.forEach((el,i)=>{
-    const s=Math.min(1,(PH-2*PM)/(el.offsetHeight*kk)),hh=el.offsetHeight*kk*s,full=!two||el.tagName!=='ARTICLE';
-    const keep=/^H/.test(el.tagName)&&blocks[i+1]?Math.min(blocks[i+1].offsetHeight*kk+20,300):0;
-    if(full){y=Math.max(low,y);col=0;if(y+hh+keep>PH-PM)next()}
-    else if(y+hh>PH-PM){if(col===0){col=1;y=top;if(y+hh>PH-PM)next()}else next()}
-    out.push({el,page,s,y,x:full?PM:PM+col*((PW-2*PM-gap)/2+gap)});
-    y+=hh+(el.tagName==='ARTICLE'?11:9);low=Math.max(low,y);if(full)top=y;
-  });
-  return out;
+  const kk=unit(),two=$('doc').classList.contains('two'),gap=23*kk;
+  const run=(last,bottom)=>{
+    const out=[];let page=0,col=0,y=PM,top=PM,low=PM;
+    const next=()=>{page++;col=0;y=top=low=PM};
+    const end=()=>page===last?bottom:PH-PM;
+    blocks.forEach((el,i)=>{
+      const s=Math.min(1,(PH-2*PM)/(el.offsetHeight*kk)),hh=el.offsetHeight*kk*s,full=!two||!/^(ARTICLE|H3)$/.test(el.tagName);
+      const keep=/^H/.test(el.tagName)&&blocks[i+1]?Math.min(blocks[i+1].offsetHeight*kk+9,500):0;
+      if(full){y=Math.max(low,y);col=0;if(y+hh+keep>end())next()}
+      else if(y+hh+keep>end()){if(col===0){col=1;y=top;if(y+hh+keep>end())next()}else next()}
+      out.push({el,page,s,y,x:full?PM:PM+col*((PW-2*PM-gap)/2+gap)});
+      y+=hh+(el.tagName==='ARTICLE'?11:9);low=Math.max(low,y);if(full)top=y;
+    });
+    return out;
+  };
+  let best=run(-1,0);
+  if(two){ // even out the two columns on the last page
+    const last=best.at(-1).page;
+    for(let bottom=PH-PM-8;bottom>PM+80;bottom-=8){const t=run(last,bottom);if(t.at(-1).page!==last)break;best=t}
+  }
+  return best;
 }
 function sizeBlocks(){
   const kk=unit(),two=$('doc').classList.contains('two'),full=(PW-2*PM)/kk;
   for(const sec of $('doc').querySelectorAll('.body')){
     sec.style.cssText=`width:${PW/kk}px;padding:0;position:relative`;
-    for(const el of sec.children){el.style.width=(two&&el.tagName==='ARTICLE'?(full-23)/2:full)+'px';el.style.margin='0'}
+    for(const el of sec.children){el.style.width=(two&&/^(ARTICLE|H3)$/.test(el.tagName)?(full-23)/2:full)+'px';el.style.margin='0'}
   }
 }
 function arrange(){
@@ -497,10 +511,10 @@ async function makePDF(){
           let i=m.index;
           for(const ch of m[0]){
             range.setStart(n,i);range.setEnd(n,i+=ch.length);
-            const b=range.getClientRects()[0];
+            const b=[...range.getClientRects()].filter(q=>q.width>0).pop();
             if(b&&color)glyph(page,name,ch.codePointAt(0),X(b.left),Y(b.top+b.height*F.a/(F.a+F.d)),size*z,color);
           }
-          if(!math){range.setStart(n,m.index);range.setEnd(n,m.index+m[0].length);const b=range.getBoundingClientRect();hidden(page,m[0],X(b.left),Y(b.bottom),b.width*z,b.height*z)}
+          if(!math){range.setStart(n,m.index);range.setEnd(n,m.index+m[0].length);const b=[...range.getClientRects()].filter(q=>q.width>0).pop();if(b)hidden(page,m[0]+' ',X(b.left),Y(b.bottom),b.width*z,b.height*z)}
         }
       }
     }
@@ -567,7 +581,7 @@ $('save').onclick=async()=>{
     file=await makePDF();
     $('dl').href=URL.createObjectURL(file);$('dl').download=file.name;$('dl').hidden=false;
     $('share').hidden=!(navigator.canShare&&navigator.canShare({files:[file]}));
-    $('msg').textContent='PDF is ready.';
+    $('msg').textContent='PDF is ready.'+warn;
   }catch(e){$('msg').textContent='Could not create the PDF: '+(e.message||e.type)}
   $('save').disabled=false;
 };
